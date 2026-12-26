@@ -1,8 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import HCaptcha from '@hcaptcha/react-hcaptcha';
 import { motion } from 'framer-motion';
 import { YoutubeIcon, InstagramIcon } from './Icons';
+
+// Web3Forms access keys are meant to be public: they only allow sending to the owner's inbox.
+const WEB3FORMS_ACCESS_KEY = '4f3354e0-e727-4e84-ac75-c22484ca2ee3';
+// The shared hCaptcha site key Web3Forms provides on its free plan.
+const HCAPTCHA_SITE_KEY = '50b2fe65-b00b-4b9e-ad62-3ba471098be2';
 
 export default function ContactSection() {
   const [formData, setFormData] = useState({
@@ -22,16 +28,50 @@ export default function ContactSection() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [error, setError] = useState('');
+  const [compactCaptcha, setCompactCaptcha] = useState(false);
+  const captchaRef = useRef<HCaptcha>(null);
+
+  // The standard captcha is 303px wide and overflows the card on phones.
+  useEffect(() => {
+    setCompactCaptcha(window.matchMedia('(max-width: 420px)').matches);
+  }, []);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!captchaToken) {
+      setError('Please complete the captcha before sending.');
+      return;
+    }
+    setError('');
     setLoading(true);
 
-    // Simulate sending form message
-    setTimeout(() => {
-      setLoading(false);
+    try {
+      const response = await fetch('https://api.web3forms.com/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          access_key: WEB3FORMS_ACCESS_KEY,
+          from_name: 'sritamabasu.com',
+          ...formData,
+          'h-captcha-response': captchaToken,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message);
+      }
       setSubmitted(true);
       setFormData({ name: '', email: '', subject: 'Concert Booking Inquiry', message: '' });
-    }, 1000);
+    } catch {
+      setError('Your message could not be sent. Please try again, or reach out on Instagram.');
+    } finally {
+      setLoading(false);
+      // A token can only be used once.
+      setCaptchaToken('');
+      captchaRef.current?.resetCaptcha();
+    }
   };
 
   return (
@@ -242,6 +282,27 @@ export default function ContactSection() {
                       ></textarea>
                     </div>
                   </div>
+
+                  {/* Captcha */}
+                  <HCaptcha
+                    key={compactCaptcha ? 'compact' : 'normal'}
+                    ref={captchaRef}
+                    sitekey={HCAPTCHA_SITE_KEY}
+                    reCaptchaCompat={false}
+                    theme="dark"
+                    size={compactCaptcha ? 'compact' : 'normal'}
+                    onVerify={(token) => {
+                      setCaptchaToken(token);
+                      setError('');
+                    }}
+                    onExpire={() => setCaptchaToken('')}
+                  />
+
+                  {error && (
+                    <p role="alert" className="text-sm text-red-400">
+                      {error}
+                    </p>
+                  )}
 
                   {/* Submit Button */}
                   <button
